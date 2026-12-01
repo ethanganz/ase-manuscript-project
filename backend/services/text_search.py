@@ -2,7 +2,7 @@
 
 The question is reduced to its meaningful words, and the database looks for lines
 that contain those words (or close spellings of them, see
-``database/migrations/search_text_lines.sql``).
+``database/migrations/011_search_text_lines.sql``).
 
 Limits, on purpose:
 * This matches spellings, not meaning. An English question about "Zurich" will not

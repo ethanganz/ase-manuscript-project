@@ -13,7 +13,7 @@ router = APIRouter(prefix="/api", tags=["reports"])
 
 def _own_collections(repo: Repository, user: dict) -> dict[str, dict]:
     """The user's collections by ID."""
-    return {str(c["id"]): c for c in repo.list_collections() if c.get("owner_id") == user["id"]}
+    return {str(c["id"]): c for c in repo.list_owned_collections(user["id"])}
 
 
 @router.post("/collections/{collection_id}/reports", status_code=201)
