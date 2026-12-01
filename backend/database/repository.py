@@ -9,7 +9,7 @@ The repository is the only place that touches the database.
 
 import unicodedata
 from datetime import datetime, timezone
-from uuid import NAMESPACE_URL, uuid4, uuid5
+from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 from database.paging import fetch_all
 
@@ -27,7 +27,8 @@ class Repository:
     def create_collection(
         self, name: str, description: str | None, owner_id: str, is_public: bool = True
     ) -> dict: ...
-    def list_collections(self) -> list[dict]: ...
+    def list_visible_collections(self, viewer_id: str | None) -> list[dict]: ...
+    def list_owned_collections(self, owner_id: str) -> list[dict]: ...
     def get_collection(self, collection_id: str) -> dict | None: ...
     def update_collection(self, collection_id: str, fields: dict) -> dict | None: ...
     def delete_collection(self, collection_id: str) -> None: ...
@@ -125,13 +126,23 @@ class InMemoryRepository(Repository):
         self.collections[row["id"]] = row
         return dict(row)
 
-    def list_collections(self):
-        """Return all collections, newest first."""
+    def _sorted_collections(self, keep) -> list[dict]:
+        """The collections for which ``keep(row)`` is true, newest first."""
         return sorted(
-            (dict(c) for c in self.collections.values()),
+            (dict(c) for c in self.collections.values() if keep(c)),
             key=lambda c: c["created_at"],
             reverse=True,
         )
+
+    def list_visible_collections(self, viewer_id):
+        """Public collections plus the viewer's own private ones, newest first."""
+        return self._sorted_collections(
+            lambda c: c.get("is_public", True) or (viewer_id and c.get("owner_id") == viewer_id)
+        )
+
+    def list_owned_collections(self, owner_id):
+        """The collections this user owns, newest first."""
+        return self._sorted_collections(lambda c: c.get("owner_id") == owner_id)
 
     def get_collection(self, collection_id):
         """Return a collection by ID."""
@@ -422,9 +433,30 @@ class SupabaseRepository(Repository):
         )
         return res.data[0]
 
-    def list_collections(self):
-        """Return all collections, newest first."""
-        res = self._t("collections").select("*").order("created_at", desc=True).execute()
+    def list_visible_collections(self, viewer_id):
+        """Public collections plus the viewer's own private ones, newest first.
+
+        Filtered in the query, so private collections of other users never leave
+        the database.
+        """
+        query = self._t("collections").select("*")
+        if viewer_id:
+            # UUID() rejects anything that is not a plain id, so nothing else can
+            # end up inside the filter text.
+            query = query.or_(f"is_public.eq.true,owner_id.eq.{UUID(str(viewer_id))}")
+        else:
+            query = query.eq("is_public", True)
+        return query.order("created_at", desc=True).execute().data or []
+
+    def list_owned_collections(self, owner_id):
+        """The collections this user owns, newest first."""
+        res = (
+            self._t("collections")
+            .select("*")
+            .eq("owner_id", owner_id)
+            .order("created_at", desc=True)
+            .execute()
+        )
         return res.data or []
 
     def get_collection(self, collection_id):

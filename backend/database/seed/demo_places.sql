@@ -1,4 +1,7 @@
--- DEMO DATA ONLY. Attaches 4 places to random existing pages.
+-- DEMO DATA ONLY. Not part of the schema; never run this on production.
+-- Run it after database/schema.sql, once some pages have been uploaded:
+-- it attaches 4 places to random existing pages so the map shows something.
+
 with new_places as (
   insert into public.places (name, country_code, lat, lng) values
     ('Geneva', 'CH', 46.2044, 6.1432),

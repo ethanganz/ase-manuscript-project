@@ -1,4 +1,4 @@
--- FEATURE 07: LINE-BY-LINE TRANSCRIPTION
+-- FEATURE 08: LINE-BY-LINE TRANSCRIPTION
 -- Goal: Store what the HTR-NLP pipeline reads from each page, one row per
 -- handwritten line, and track how far the recognition of each page is.
 --

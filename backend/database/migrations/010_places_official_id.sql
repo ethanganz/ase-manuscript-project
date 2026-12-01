@@ -1,4 +1,4 @@
--- FEATURE 08: PLACES FOUND BY THE HANDWRITING RECOGNITION
+-- FEATURE 10: PLACES FOUND BY THE HANDWRITING RECOGNITION
 -- Goal: When a page has been transcribed, the places in its text appear on the
 -- country map. The map reads public.places and public.place_mentions, so the
 -- backend now fills them.

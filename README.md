@@ -31,6 +31,96 @@ The application is live at:
 It is served from the Docker images built by CI on every push to `main`; see [Deploying to the server](#deploying-to-the-server).
 
 
+## Run locally
+
+### Prerequisites
+
+- Python 3.10+ (CI uses 3.10)
+- Node.js 24 and npm
+- Optional: a Supabase project (only needed to keep data between restarts)
+
+### Quick start (demo mode, no accounts needed)
+
+Demo mode keeps everything in memory and starts with a sample collection that
+already has a transcribed page and places on the map. Nothing is saved when the
+backend stops.
+
+```bash
+# 1. Backend  ->  http://localhost:3000
+cd backend
+python -m venv .venv
+source .venv/bin/activate            # Windows: .venv\Scripts\activate
+pip install -r requirements-dev.txt
+cp .env.example .env                 # then set DEMO_MODE=true in .env
+uvicorn main:app --reload --port 3000
+
+# 2. Frontend (second terminal)  ->  http://localhost:5173
+cd frontend
+npm ci
+npm run dev
+```
+
+Log in with **demo@example.com / demo-password**. New accounts also work: the
+verification link is printed in the backend log instead of being emailed.
+
+### With your own Supabase project
+
+1. Create a project at [supabase.com](https://supabase.com).
+2. **SQL Editor** → paste all of `backend/database/schema.sql` → **Run**.
+   (Optional: `backend/database/seed/demo_places.sql` adds demo places after
+   you have uploaded some pages.)
+3. **Storage** → create a **private** bucket named `documents`.
+4. **Project Settings → API**: put the project URL and the `service_role`
+   (secret) key into `backend/.env` as `SUPABASE_URL` / `SUPABASE_API_KEY`,
+   and set `DEMO_MODE=false`.
+5. Set `JWT_SECRET` to a long random string. For verification emails, add a
+   `RESEND_API_KEY` from [resend.com](https://resend.com); without one,
+   registration works but the email is not sent.
+6. Start backend and frontend as in the quick start.
+
+Handwriting recognition is optional and runs as a separate service; see
+`HTR-NLP/README.md` and `HTR_SERVICE_URL` in `backend/config.py`. Without it,
+uploaded pages are stored and stay "pending".
+
+### Tests
+
+```bash
+cd backend && python -m pytest        # offline, uses the in-memory repository
+cd frontend && npm run lint && npm run build
+```
+
+
+## Database
+
+PostgreSQL on Supabase. Only the backend connects to it, with the
+`service_role` key; the browser only talks to the backend.
+
+| Table | Holds |
+| --- | --- |
+| `users` | accounts (email, bcrypt password hash, verification state) |
+| `collections` | named groups of documents, with `owner_id` and `is_public` |
+| `documents` | one uploaded file (PDF / image), stored in Supabase Storage |
+| `pages` | one row per page image, with size and recognition status |
+| `page_lines` | the recognised text of a page, one row per line, with its box and places |
+| `text_lines` | imported reference transcriptions, with full-text search |
+| `places`, `place_mentions` | places found in the text, and the pages that mention them (view: `mention_details`) |
+| `reports` | users reporting a collection to its owner |
+
+**Changing the schema:** add `backend/database/migrations/NNN_short_name.sql`
+with the next free number, written so it can safely run again
+(`if not exists`, …). Then run `python -m database.build_schema` in `backend/`
+to regenerate `schema.sql`, and run the new migration in the Supabase SQL
+editor. CI fails if `schema.sql` is out of date or two migrations share a number.
+
+**Access control:** the backend decides who sees what. Private collections are
+already filtered out in the database query, and every route checks visibility
+again before answering (a private collection answers 404 to others, so its
+existence is not revealed). As a second barrier, migration
+`012_lock_down_client_roles.sql` gives the public `anon` and `authenticated`
+roles no table privileges and a "deny" RLS policy on every table, so even a
+leaked public key cannot read or write anything.
+
+
 ## Codebase organization
 
 ### `backend/`
@@ -41,9 +131,11 @@ FastAPI (Python) REST API.
 - `config.py` — environment variables (Supabase URL/key, JWT secret, upload limits, mail).
 - `schemas.py` — Pydantic request/response shapes.
 - `deps.py` — FastAPI dependencies: database, storage, mailer, current-user checks.
-- `database/` — the only code that reads/writes the PostgreSQL tables (`collections`, `documents`, `pages`).
-- `services/` — auth, email (Resend), file ingestion (PDF/ZIP → page images), and storage (Supabase Storage).
-- `routes/` — one file per resource: `auth`, `collections`, `documents`, `map`, `names`, `reports`.
+- `database/` — the only code that reads/writes the PostgreSQL tables (see [Database](#database)):
+  `repository.py` (Supabase and in-memory versions), `migrations/` (numbered, run in order),
+  `schema.sql` (all migrations in one file, generated), `seed/` (demo data only).
+- `services/` — auth, email (Resend), file ingestion (PDF/ZIP → page images), and storage (Supabase Storage), plus `demo.py` (sample data for `DEMO_MODE`).
+- `routes/` — one file per resource: `ask`, `auth`, `collections`, `documents`, `map`, `reports`.
 - `tests/` — pytest suite; the repositories and storage have in-memory fakes so they run offline.
 
 ### `frontend/`
