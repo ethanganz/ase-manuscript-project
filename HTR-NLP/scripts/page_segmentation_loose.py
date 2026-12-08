@@ -175,9 +175,8 @@ def _find_lines(image: Image.Image, trace: bool):
     ink[:, ink.mean(axis=0) > .42] = False
     ink[ink.mean(axis=1) > .72, :] = False
     paper_h, paper_w = ink.shape
-    offsets = np.zeros(paper_w, dtype=int)
-    if scale < 1:
-        ink, offsets = _straighten_ink(ink)
+    # Agent Suggestion 2: apply straighten_ink in every case
+    ink, offsets = _straighten_ink(ink)
     window = max(1, h // 230)
     profile = np.convolve(ink.sum(axis=1), np.ones(window) / window, mode="same")
     if profile.max() == 0:
