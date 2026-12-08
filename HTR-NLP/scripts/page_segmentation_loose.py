@@ -219,9 +219,10 @@ def _find_lines(image: Image.Image, trace: bool):
         cols = np.flatnonzero(ink[top:bottom].sum(axis=0) >= 2)
         if not cols.size:
             continue
-        left, right = np.percentile(cols, [1, 99])
-        left = max(0, int(left) - 2 * pad)
-        right = min(paper_w, int(right) + 1 + 2 * pad)
+        # Agent Suggestion 1: Make Horizontal extent of lines more generous
+        xpad = max(3, round(0.5 * typical))
+        left = max(0, int(cols[0]) - xpad)
+        right = min(paper_w, int(cols[-1]) + 1 + xpad)
         if trace:
             polygon = _trace_polygon(ink, left, top, right, bottom, offsets, typical)
             boxes.append([
