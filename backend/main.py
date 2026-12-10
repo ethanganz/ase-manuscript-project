@@ -4,7 +4,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 import config
-from routes import ask, auth, collections, documents, names, reports
+from routes import ask, auth, collections, documents, reports
 from routes import map as map_routes
 
 
@@ -40,7 +40,6 @@ def health():
 
 
 app.include_router(auth.router)
-app.include_router(names.router)
 app.include_router(collections.router)
 app.include_router(documents.router)
 app.include_router(map_routes.router)

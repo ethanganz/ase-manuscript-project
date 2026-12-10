@@ -14,6 +14,11 @@ load_dotenv(BASE_DIR / ".env")
 SUPABASE_URL = os.getenv("SUPABASE_URL", "")
 SUPABASE_API_KEY = os.getenv("SUPABASE_API_KEY", "")
 
+# --- Demo mode (local development without Supabase) -------------------------
+# true = keep everything in memory and start with sample data (see services/demo.py).
+# Data is lost when the server stops. Never turn this on for the real server.
+DEMO_MODE = os.getenv("DEMO_MODE", "false").lower() == "true"
+
 JWT_SECRET = os.getenv("JWT_SECRET") or secrets.token_urlsafe(48)
 
 JWT_EXPIRE_MINUTES = int(os.getenv("JWT_EXPIRE_MINUTES", str(7 * 24 * 60)))

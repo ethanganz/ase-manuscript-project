@@ -12,19 +12,26 @@ from services.storage import ObjectStorage, SupabaseStorage
 auth_cookie = APIKeyCookie(name=config.AUTH_COOKIE_NAME, auto_error=False)
 
 
+def _demo():
+    """The shared in-memory backends of demo mode (see services/demo.py)."""
+    from services.demo import demo_backends
+
+    return demo_backends()
+
+
 def get_repo() -> Repository:
     """FastAPI dependency. Tests override this with an in-memory repository."""
-    return SupabaseRepository()
+    return _demo()[0] if config.DEMO_MODE else SupabaseRepository()
 
 
 def get_storage() -> ObjectStorage:
     """FastAPI dependency. Tests override this with in-memory storage."""
-    return SupabaseStorage()
+    return _demo()[1] if config.DEMO_MODE else SupabaseStorage()
 
 
 def get_mailer() -> EmailSender:
     """FastAPI dependency. Tests override this with an in-memory outbox."""
-    return ResendEmailSender()
+    return _demo()[2] if config.DEMO_MODE else ResendEmailSender()
 
 
 def get_optional_user(

@@ -1,4 +1,4 @@
--- FEATURE 04: REPORTS
+-- FEATURE 05: REPORTS
 -- Goal: A logged-in user can report someone else's collection. The owner sees
 -- the report as a notification on their profile, without learning who sent it.
 --
