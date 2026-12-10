@@ -15,6 +15,7 @@ def _log_in_as_bob(client):
     client.post("/api/auth/logout")
     client.post("/api/auth/login", json={"email": "bob@example.com", "password": "correct-horse"})
 
+
 def test_mark_reports_read(client):
     bobs = _bobs_collection(client)
     client.post(f"/api/collections/{bobs['id']}/reports", json={"reason": "other"})
