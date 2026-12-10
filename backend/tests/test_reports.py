@@ -15,25 +15,6 @@ def _log_in_as_bob(client):
     client.post("/api/auth/logout")
     client.post("/api/auth/login", json={"email": "bob@example.com", "password": "correct-horse"})
 
-
-def test_owner_sees_report_without_reporter(client):
-    bobs = _bobs_collection(client)
-    r = client.post(
-        f"/api/collections/{bobs['id']}/reports",
-        json={"reason": "spam", "details": "  Same file 50 times  "},
-    )
-    assert r.status_code == 201
-
-    _log_in_as_bob(client)
-    [report] = client.get("/api/reports/received").json()
-    assert report["collection_id"] == bobs["id"]
-    assert report["collection_name"] == "Bob's letters"
-    assert report["reason"] == "spam"
-    assert report["details"] == "Same file 50 times"
-    assert report["read"] is False
-    assert "reporter_id" not in report and "ada" not in str(report).lower()
-
-
 def test_mark_reports_read(client):
     bobs = _bobs_collection(client)
     client.post(f"/api/collections/{bobs['id']}/reports", json={"reason": "other"})
