@@ -1,39 +1,57 @@
-# Bullinger HTR and Place Recognition
+# Bullinger handwriting recognition and place extraction
 
-Split manuscript pages into line images, transcribe them with TrOCR, and extract place mentions with fine-tuned multilingual BERT and official-source name variants, with GLiNER available as an option.
+This module reads handwritten Latin and German letters from the Bullinger correspondence. Given a scanned page, it returns each line’s text, its position on the image and the places mentioned in it. The [ASE Manuscript Project](../README.md) uses these results to highlight lines in the viewer and show resolved places on the map.
 
-## Sources and attribution
+[Run the pipeline](#setup-and-deployment) · [Read the output](#reading-the-output) · [Connect the web app](#web-service) · [Evaluation](#evaluation) · [Four-model comparison](#four-model-comparison) · [Reproduce the experiments](#reproduction)
 
-- **Manuscript images and HTR dataset:** [pstroe/bullinger-htr](https://github.com/pstroe/bullinger-htr). This is the original image/line-transcription dataset repository, not this project's trained checkpoint. See [dataset documentation](docs/DATASET_README.md) and [dataset license](docs/DATASET_LICENSE).
-- **Official edited text and place annotations:** [stazh/bullinger-korpus-tei](https://github.com/stazh/bullinger-korpus-tei), fixed commit `dc9fb5290c210023a6a9182e8e3102c1f6dff734`. Attribution: Scheurer, Müller, Schroffenegger, Ströbel and Volk (2025), *Bullinger Digital Briefkorpus*, University of Zurich. Source text license: CC BY-NC-ND 3.0 CH as stated upstream. XML is preserved unchanged; analysis is separate.
-- **Recognition models:** TrOCR through Hugging Face Transformers; `urchade/gliner_multi-v2.1`, fixed revision `443d26d654e0324125a96bebd8e796c14ff2efe6`. GLiNER is pretrained, not fine-tuned in this project.
+## From handwriting to a place
 
-Dataset licenses and model terms apply separately. Do not assume all repository content has a permissive software license.
+![Handwritten line from Bullinger letter 611](examples/611_01_r1l31.png)
+
+In this [saved example](examples/expected_places.jsonl), TrOCR reads `Basileę ultimo iulii 1549.` The place detector marks **Basileę**. A historical spelling list links it to **Basel** (Bullinger ID `l28`). The viewer keeps the original spelling so readers can check it against the image.
+
+| Stage | Method | Output |
+| --- | --- | --- |
+| Find lines | Estimate page tilt and trace the upper and lower contours of each line | Ordered crops, bounding boxes and polygons |
+| Read handwriting (HTR) | Public Bullinger TrOCR with 8-beam decoding | One transcription per crop |
+| Detect place names (NER) | Fine-tuned multilingual BERT (mBERT) plus historical spelling lists | Text spans and candidate place IDs |
+| Resolve places in the web app | The backend checks candidates against the official locality list | Unambiguous places with coordinates and a country code enter the map |
+
+The service uses the public handwriting model without reranking. We also [trained and evaluated our own TrOCR model](#handwriting-model-selection). For place extraction, you can switch from mBERT to GLiNER in the command-line tools.
 
 ## Setup and deployment
 
-Use Python 3.10 on macOS or Linux with a virtual environment. CPU execution is supported; a CUDA GPU is optional for faster handwriting recognition. On Windows, use WSL or adapt the Python executable paths to your virtual environment.
-
-Clone the repository and install the dependencies:
+Use Python 3.10 on macOS, Linux or WSL. The first installation downloads about 3 GB of model files. CPU inference works without a GPU.
 
 ```sh
-git clone https://github.com/sssstong55t-sudo/Bullinger_htr.git
-cd Bullinger_htr
-python3 -m venv .venv-nlp
+git clone https://github.com/ethanganz/ase-manuscript-project.git
+cd ase-manuscript-project/HTR-NLP
+python3.10 -m venv .venv-nlp
 .venv-nlp/bin/python -m pip install -r requirements.txt
-.venv-nlp/bin/python scripts/download_public_trocr.py
-mkdir -p models
-curl --fail --location --output models/bullinger_mbert_20261022.zip https://github.com/sssstong55t-sudo/Bullinger_htr/releases/download/v1.0.0-mbert-20261022/bullinger_mbert_20261022.zip
-unzip models/bullinger_mbert_20261022.zip -d models
+.venv-nlp/bin/python scripts/install_models.py
 ```
 
-The [October 22 mBERT checkpoint ZIP](https://github.com/sssstong55t-sudo/Bullinger_htr/releases/download/v1.0.0-mbert-20261022/bullinger_mbert_20261022.zip) (about 680 MiB) includes the model and tokenizer used in the whole-page evaluation. Archive SHA-256 is `92cd0da3f00234a9045831ed5ca70c6c7b43d8b310fc681b1df104ed12a88683`.
+If you already have the team repository, start in `HTR-NLP/` and skip the first two commands. Run all examples below from this directory. The [installer](scripts/install_models.py) downloads both default models and checks the downloads against their SHA-256 hashes. Once installed, they can run offline.
 
-`download_public_trocr.py` installs the default [public Bullinger TrOCR checkpoint](https://huggingface.co/pstroe/bullinger-general-model/tree/be32c883a4deb812ab6f461ae79f583c3f9edc53) and its tokenizer. Allow about 2.2 GB for the download. The installer verifies the weights against the evaluation's SHA-256. Transcription runs offline after installation.
+### Try the included line
 
-## Run a whole page with one Python command
+This example skips page segmentation because the image already contains one line. Use fresh output paths for each run.
 
-After setup, use the standalone script from the repository root:
+```sh
+.venv-nlp/bin/python scripts/transcribe_images.py \
+  --images examples/611_01_r1l31.png --device cpu \
+  --output outputs/example_htr.jsonl
+
+.venv-nlp/bin/python scripts/extract_places.py \
+  --input outputs/example_htr.jsonl \
+  --output outputs/example_places.jsonl
+```
+
+Open `outputs/example_places.jsonl` and look for `Basileę` in the `places` array. Each JSONL line contains one record. Model and library versions can affect the exact transcription.
+
+### Process a full page
+
+Replace the image path with a scan of one page. Choose an output directory that does not yet exist.
 
 ```sh
 .venv-nlp/bin/python scripts/run_page_pipeline.py \
@@ -42,198 +60,150 @@ After setup, use the standalone script from the repository root:
   --page-id letter-001 --device auto
 ```
 
-This runs contour segmentation, the public Bullinger TrOCR checkpoint, mBERT with historical aliases, and modern-place candidate lookup. Use a new output directory each time. `--device auto` chooses CUDA when available, otherwise CPU; use `--device mps` explicitly on a supported Mac. It does not install packages or download models during recognition.
+Open **`outputs/letter_complete/report.html`** to compare the line images, text and candidate places. For TrOCR, `auto` selects CUDA when available and CPU otherwise. On a supported Mac, pass `--device mps` to use Apple Silicon acceleration.
 
-Open `outputs/letter_complete/report.html` to see line images next to the transcription and candidate table. Give `page_response.json` to the web backend, or share `bullinger_page_results.zip`. The ZIP includes the normalized page image, segmentation preview, all line crops, JSON/JSONL predictions, plain transcription, and an HTML report that opens offline. Image paths are relative to the ZIP root after extraction. Candidate IDs, names, nullable coordinates, ambiguous alternatives, and unmatched mentions are preserved.
+<details>
+<summary>Inspect segmentation or try GLiNER</summary>
 
-A fresh 31-line whole-page run and an actual browser ZIP download passed the [artifact checks](docs/REPRODUCTION.md#standalone-python-and-downloaded-zip-check). The script and its messages are in English. See [team integration requirements](docs/TEAM_INTEGRATION.md) before connecting it to the shared website. This command produces results; the website still needs a background worker, result storage, and an API/frontend connection.
-
-## Run the recognition pipeline
-
-All commands below run from the repository root. Use new output paths for each run to preserve existing predictions.
-
-### Step 0: Split a full page into line images (optional)
-
-Give `scripts/page_segmentation_loose.py` a scan of one manuscript page. The splitter runs locally with Pillow, NumPy and SciPy. TrOCR and place recognition weights are only needed for the subsequent recognition steps.
+To inspect the crops before running recognition, run the splitter alone. Check `outputs/letter_lines/preview.png` for missed or merged lines. Add `--no-contours` to try rectangular crops.
 
 ```sh
 .venv-nlp/bin/python scripts/page_segmentation_loose.py \
-  --image /absolute/path/letter.jpg \
-  --output-dir outputs/letter_lines
-```
+  --image /absolute/path/letter.jpg --output-dir outputs/letter_lines
 
-The default mode estimates page tilt, traces each line's upper and lower edges, and fills pixels outside its polygon with white. Use `--no-contours` for rectangular crops. Both modes expect a new output directory.
-
-- `line_0001.png`, `line_0002.png`, … are numbered from top to bottom.
-- `manifest.json` records the line order, image filenames and `[left, top, right, bottom]` boxes in the EXIF-oriented page. Right and bottom are exclusive. Contour mode also records each `polygon`.
-- `preview.png` marks the detected lines on the page. Check it for split, merged or spurious lines, especially on pages with marginal notes, multiple columns or tightly spaced handwriting.
-
-To transcribe the exported lines in order on macOS or Linux:
-
-```sh
 .venv-nlp/bin/python scripts/transcribe_images.py \
-  --images outputs/letter_lines/line_*.png \
-  --output outputs/letter_htr.jsonl
+  --images outputs/letter_lines/line_*.png --output outputs/letter_htr.jsonl
 ```
 
-### Step 1: Recognize manuscript lines
-
-Provide cropped **line images**, not complete manuscript pages:
-
-```sh
-.venv-nlp/bin/python scripts/transcribe_images.py \
-  --images /absolute/path/line1.png /absolute/path/line2.png \
-  --output outputs/team_htr.jsonl
-```
-
-`transcribe_images.py` loads the installed public Bullinger TrOCR checkpoint by default, processes each image, generates text and records image identity. It automatically uses CUDA if available, otherwise CPU; `--device cpu` is available. The output file must not already exist.
-
-The default wrapper uses raw eight-beam decoding with a 128-token generation limit. To enable local candidate reranking, add `--save-candidates --language de` (or `la`), then run `scripts/rerank_htr.py`. New-image outputs have no measured CER/WER until evaluated against explicit references. See [local reproduction and evaluation](docs/REPRODUCTION.md) for the complete example and provenance limits.
-
-### Step 2: Extract place mentions
-
-```sh
-.venv-nlp/bin/python scripts/extract_places.py \
-  --input outputs/team_htr.jsonl \
-  --config configs/place_inference.json \
-  --output outputs/team_places.jsonl
-```
-
-`extract_places.py` defaults to the October 22 mBERT checkpoint with both historical alias lexicons and whole-word filtering. The classifier was fine-tuned on official TEI body `placeName` spans. It runs offline on CPU, reads the literal transcribed text line by line, and writes place spans. To use a different local mBERT checkpoint, pass its directory after `--mbert`.
-
-Offsets are Python character offsets in the exact `text` string, with an exclusive end, so `text[start:end]` equals the mention. Each mention includes `official_place_candidates` from the bundled historical alias lexicons. Candidates include the official Bullinger place ID, canonical name, source, and any latitude and longitude available in the source record. A missing name or coordinate is returned as JSON `null`. The coordinates refer to the source record and do not certify the identity of the historical mention.
-
-#### Optional GLiNER place recognition
-
-Run `scripts/download_model.py` once to download the pinned GLiNER weights and mDeBERTa encoder configuration and tokenizer (about 1 GB). Then select GLiNER explicitly:
+To compare GLiNER with mBERT, reuse the same text. The first command downloads GLiNER and its encoder resources. The next two commands use the same historical spelling lists.
 
 ```sh
 .venv-nlp/bin/python scripts/download_model.py
+.venv-nlp/bin/python scripts/extract_places.py \
+  --input outputs/letter_htr.jsonl --output outputs/letter_mbert.jsonl
 .venv-nlp/bin/python scripts/extract_places.py --gliner \
-  --input outputs/letter_htr.jsonl \
-  --output outputs/letter_gliner_places.jsonl
+  --input outputs/letter_htr.jsonl --output outputs/letter_gliner.jsonl
 ```
 
-The fixed official-text evaluation below runs GLiNER and uses this same download.
+See [HTR settings](configs/htr_inference.json) and [place extraction settings](configs/place_inference.json) for the beam count, generation limit, lexicon paths and GLiNER threshold. Use `--mbert PATH` to select another compatible local checkpoint.
 
-### Input/output record example
+</details>
 
-```json
-{"line_id":"example-line-1","image":"line1.png","text":"Example literal transcription","text_source":"htr_output"}
-```
+## Reading the output
 
-Input requires `line_id` and string `text`. The handwriting command produces both. Additional provenance fields are retained. Empty text is retained with an empty place list. The [saved example](examples/expected_places.jsonl) includes this candidate for `Basileę`:
+| Full-page output | What to check |
+| --- | --- |
+| `crops/preview.png` and `crops/manifest.json` | Reading order and line boundaries. Multi-column pages and dense marginal notes can cause errors. |
+| `transcription.txt` | Plain text in line order |
+| `htr.jsonl` and `places.jsonl` | Predictions before and after place extraction |
+| `page_response.json` | Page dimensions and each line’s `bbox`, `polygon`, `text` and `places` |
+| `bullinger_page_results.zip` | Portable copy of the page, crops, predictions and offline HTML report |
 
-```json
-{
-  "start": 0,
-  "end": 7,
-  "text": "Basileę",
-  "sources": ["mbert", "official_source_variant"],
-  "place_link_status": "candidate_for_review",
-  "official_place_candidates": [
-    {
-      "official_place_id": "l28",
-      "canonical_name": "Basel",
-      "latitude": 47.55839,
-      "longitude": 7.57327,
-      "source": "https://github.com/stazh/bullinger-korpus-tei"
-    }
-  ]
-}
-```
+The line polygon locates handwriting **on the image**. A place span locates a name **in the text**. For example, `text[0:7]` selects `Basileę` in the sample above. Offsets count Unicode code points and exclude the end position.
 
-- `candidate_for_review` means the lexicons returned one candidate.
-- `ambiguous` means the lexicons returned multiple distinct candidates. Each stays in the array.
-- `unmatched` means the mention has no candidate in the bundled lexicons. Its candidate array is empty.
+The extractor labels a mention `candidate_for_review` for one lexicon match, `ambiguous` for multiple matches or `unmatched` for none. A candidate can lack coordinates. The backend stores all mentions with the line. Its [resolver](../backend/services/place_linker.py) decides which ones to include on the map.
 
-Model scores are uncalibrated. Alias-only mentions have no model score. The same candidate fields are returned by both place extractors.
+## Web service
 
-## Entry points
-
-| Command | Purpose | Input | Output |
-|---|---|---|---|
-| `scripts/download_model.py` | Cache optional GLiNER and its encoder tokenizer and configuration | Internet access | `.cache/huggingface/` |
-| `scripts/download_public_trocr.py` | Cache the fixed public Bullinger TrOCR and tokenizer | Hugging Face | `models/bullinger_public_trocr/` |
-| `scripts/run_page_pipeline.py` | Run the complete default pipeline and package results | Page image and installed models | Portable JSON, images, offline report and ZIP |
-| `scripts/page_segmentation_loose.py` | Split one manuscript page into ordered lines | Page image | Line PNGs, manifest and preview |
-| `scripts/transcribe_images.py` | Recognize manuscript line images | Line images and TrOCR checkpoint | HTR text JSONL |
-| `scripts/extract_places.py` | Extract literal place spans | Text JSONL | JSONL with a `places` array |
-| Package `scripts/run_official_ner.py` | Reproduce the fixed official-text evaluation | Included reference corpus | Metrics, predictions and protocol |
-
-For command-line options, run an entry point with `--help`. The download commands require network access. Once models are cached, the two inference commands and the official-text evaluation run locally offline. This is a command-line pipeline; no web server or API service is deployed by these commands.
-
-## Configuration and output files
-
-| File | Meaning | Used for |
-|---|---|---|
-| `configs/htr_inference.json` | Beam count, generation length and cache settings | Default public inference enables the generation cache. An explicit `--config` uses the values in that file. |
-| Checkpoint configuration, tokenizer and processor files | Model architecture and preprocessing metadata | Installed with the public checkpoint |
-| `configs/place_inference.json` | Shared lexicon paths and optional GLiNER settings | Text-to-place command |
-| `outputs/bullinger_htr_delivery/data/historical_aliases.json` | Official-source historical variants | Adds literal name variants missed by GLiNER |
-| `outputs/bullinger_htr_delivery/data/source_aliases.json` | Additional disjoint source-derived variants | Second lexicon layer |
-| `outputs/team_htr.jsonl` | One recognized line per record | Bridge from handwriting recognition to place extraction |
-| `outputs/team_places.jsonl` | Text, provenance and detected place spans | Team integration output |
-| Package `results/summary.json` | Saved official annotation-agreement metrics | Reporting only, not an inference configuration |
-| Package `results/predictions.jsonl` | Recorded official-paragraph predictions | Experiment evidence, not new-image output |
-| Package `data/reference.jsonl` | Fixed official reference paragraphs and spans | Evaluation only; never insert its reference text into HTR inference |
-| Package `manifest.json` | SHA256 checksums | Package integrity, not model selection |
-
-JSONL stores one JSON object per line. The two configuration files control inference; output JSONL files carry predictions between stages. Checkpoint metadata and saved evaluation records serve separate purposes.
-
-## Reproduce the official-text evaluation
+For repeated requests, the [HTTP service](service/app.py) loads both models once and processes one page at a time. After the standard setup, run the following commands.
 
 ```sh
+.venv-nlp/bin/python -m pip install -r service/requirements.txt
+.venv-nlp/bin/python -m uvicorn service.app:app --port 8000
+```
+
+From a second terminal, check readiness and submit an image.
+
+```sh
+curl --fail http://localhost:8000/health
+curl --fail -F "image=@/absolute/path/letter.jpg" http://localhost:8000/transcribe
+```
+
+Set `HTR_SERVICE_URL=http://localhost:8000` in `backend/.env` when both processes run on the host. For [Docker Compose](../docker-compose.yml), enable the `htr` profile and use `http://htr:8000`. The [backend worker](../backend/services/htr_worker.py) queues pages, submits images and saves the returned lines. The standalone command also creates the HTML report and ZIP.
+
+## Evaluation
+
+We measured line segmentation, transcription and place detection separately. **Place F1 measures agreement on text spans.** It does not measure the accuracy of coordinates or the final map. Character and word error rates (CER and WER) are lower when transcriptions are better. Higher precision, recall and F1 indicate better detection.
+
+### Whole-page evaluation
+
+**How well does the application read a scanned page?** We used 10 pages from five letters. The edition provides 290 reference line regions. At a minimum intersection over union (IoU) of 0.50, rectangles matched 214 regions, deskewed rectangles matched 219 and contour polygons matched **251**. The contour method produced 300 crops, with 83.67% precision, 86.55% recall and 85.08% F1.
+
+| Public Bullinger TrOCR | CER | WER |
+| --- | ---: | ---: |
+| Matched lines only | 18.94% | 35.03% |
+| Whole pages, including missed and extra lines | 36.28% | 53.33% |
+
+Missed and extra lines nearly doubled CER. If a page reads poorly, inspect the segmentation preview first.
+
+**Which extractor found more places in those transcriptions?** Both systems processed the same 300 lines. A match requires the exact start and end positions of a place name and the location label (`LOC`).
+
+| Extractor | Precision | Recall | F1 | Matches out of 56 |
+| --- | ---: | ---: | ---: | ---: |
+| GLiNER + aliases | 70.21% | 58.93% | 64.08% | 33 |
+| **mBERT + aliases** | **72.73%** | **85.71%** | **78.69%** | **48** |
+
+We chose mBERT with aliases for the web service. It found 15 more annotated mentions on these pages, with 18 unmatched predictions compared with 14 for GLiNER.
+
+The [scoring script](evaluation/whole_page/score.py) excludes 11 regions with unreliable text and, for place scoring, three additional lines with cross-line locations. We automatically mapped the 56 eligible reference mentions to positions in the recognized text. We did not manually verify those boundaries. The sample is small, and overlap with the public model’s training data is unknown.
+
+### Four-model comparison
+
+**How did other NER systems perform?** During development we explored nine models and variants, including mBERT-CRF, CANINE, mDeBERTa, LatinBERT and hmBERT. We compared the four systems below on **1,887 fixed TrOCR lines** with 221 reference mentions. The German subset contained 927 lines and the Latin subset contained 960.
+
+| Main extractor | Precision | Recall | Overall F1 | German F1 | Latin F1 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| GLiNER | 59.36% | 58.82% | 59.09% | 65.69% | 48.19% |
+| mBERT | **76.47%** | 52.94% | 62.57% | 66.93% | **53.33%** |
+| XLM-R | 62.73% | **62.44%** | 62.59% | 69.18% | 49.66% |
+| BiLSTM-CNN-CRF | 65.09% | **62.44%** | **63.74%** | **71.08%** | 49.32% |
+
+BiLSTM-CNN-CRF had the highest overall F1. mBERT had the highest precision and Latin F1. The overall F1 gap between BiLSTM-CNN-CRF and mBERT was 1.17 percentage points. A 95% bootstrap interval based on 5,000 resamples of letters within each language included zero (−3.00 to +5.55 points).
+
+This exploratory comparison reused archived predictions and the same post-processing for all four systems, including GLiNER type information and fuzzy matching. Training procedures differed. The reference spans were automatically projected onto the transcriptions. The corpus and processing steps differ from the 300-line evaluation above, so the two mBERT scores cannot be read as a change over time.
+
+### Effect of historical spellings
+
+**What does the dictionary add to GLiNER?** We used edited text from 39 letters (357 paragraphs, 327 annotated mentions) to remove handwriting errors from this comparison. Each row keeps the confidence threshold fixed.
+
+| GLiNER threshold | F1 without aliases | F1 with aliases | Gain in percentage points |
+| --- | ---: | ---: | ---: |
+| 0.4 | 54.95% | 69.17% | +14.22 |
+| 0.8 | 47.19% | 70.42% | +23.23 |
+
+At the preselected threshold of 0.8, aliases raised recall from 33.33% to 61.16%. This comparison measures the effect on GLiNER only. The official annotations may omit genuine mentions. See [all branches and counts](outputs/bullinger_htr_delivery/RESULTS.md).
+
+### Handwriting model selection
+
+We fine-tuned TrOCR on 20,000 lines, then adapted it for 500 steps with 20% German sampling. With language-model reranking, our model reached **13.39% CER and 38.61% WER** on 500 held-out, pre-cropped lines. The team used 246 separate validation lines to select settings.
+
+For deployment, we compared the two checkpoints on [18 identical crops](evaluation/whole_page/paired_seed44_comparison.json) with usable references. Public Bullinger TrOCR had lower CER (14.34% versus 19.19%) and WER (36.49% versus 45.95%) on this small subset. The service uses that public checkpoint. The 500-line result describes the team’s training experiment.
+
+## Reproduction
+
+**Check the whole-page scores without downloading models.** Python 3.10 and the [archived predictions](evaluation/whole_page/) are sufficient. The script checks all four saved reports, including the paired TrOCR comparison.
+
+```sh
+python3 evaluation/whole_page/score.py
+```
+
+**Run the edited-text experiment.** After setup, cache GLiNER once and choose a fresh output directory.
+
+```sh
+.venv-nlp/bin/python scripts/download_model.py
 .venv-nlp/bin/python outputs/bullinger_htr_delivery/scripts/run_official_ner.py \
   --output-dir outputs/official_ner_run01
 ```
 
-This separate command evaluates **official reference text**, not images or your team's new HTR outputs. It reports all predefined branches against fixed published place spans. Always use a new output directory.
+**Four-model comparison.** The table summarizes a separate development run. Its archived predictions are outside this repository, so the commands above do not reproduce it.
 
-| Evaluation | CER | WER | Precision | Recall | F1 |
-|---|---:|---:|---:|---:|---:|
-| Historical frozen HTR test, 500 lines, LM reranked | 13.3917% | 38.6088% | — | — | — |
-| Official annotation agreement, 357 paragraphs, GLiNER + variants | — | — | 82.99% | 61.16% | 70.42% |
+- [Local reproduction guide](docs/REPRODUCTION.md) covers crop verification, optional reranking, evaluation against references and split manifests.
+- [Training guide](outputs/bullinger_htr_delivery/TRAINING.md) lists the Drive datasets, checkpoints and saved candidates required by the [Colab notebook](outputs/bullinger_htr_delivery/Bullinger_Clean_Colab.ipynb). Select a task explicitly in the notebook.
 
-These are separate experiments, **not image-to-place end-to-end metrics**. Official annotation completeness is unestablished; unmatched predictions are not automatically true false positives. This official sample is already exposed; further tuning on it is development work. See [fixed comparisons and limitations](outputs/bullinger_htr_delivery/RESULTS.md).
+## Sources and attribution
 
-## Whole-page evaluation
+- **Manuscript images and line transcriptions.** [Bullinger HTR dataset](https://github.com/pstroe/bullinger-htr). See the [dataset documentation](docs/DATASET_README.md) and [CC BY-SA 4.0 license](docs/DATASET_LICENSE).
+- **Edited letters and place annotations.** Scheurer, Müller, Schroffenegger, Ströbel and Volk (2025), *Bullinger Digital Briefkorpus*, University of Zurich. [TEI source at revision dc9fb52](https://github.com/stazh/bullinger-korpus-tei/tree/dc9fb5290c210023a6a9182e8e3102c1f6dff734), CC BY-NC-ND 3.0 CH. The analysis preserves the original XML.
+- **Model sources.** [Public Bullinger TrOCR](https://huggingface.co/pstroe/bullinger-general-model/tree/be32c883a4deb812ab6f461ae79f583c3f9edc53), [project mBERT checkpoint](https://github.com/sssstong55t-sudo/Bullinger_htr/releases/tag/v1.0.0-mbert-20261022) and [pretrained GLiNER](https://huggingface.co/urchade/gliner_multi-v2.1/tree/443d26d654e0324125a96bebd8e796c14ff2efe6). The team fine-tuned mBERT on the edition’s place annotations and used GLiNER without further training.
 
-The evaluation used 10 original manuscript page images from five letters, previously used for the contour comparison. Each contour crop was transcribed with public Bullinger TrOCR at revision `be32c883a4deb812ab6f461ae79f583c3f9edc53`. The two place extractors processed the same 300 transcriptions. The [evaluation package](evaluation/whole_page/) contains the frozen inputs, predictions, and per-page counts. See [reproduction commands](docs/REPRODUCTION.md#reproduce-the-10-page-evaluation) to recompute the scores.
-
-| Stage | Comparison | Result |
-| --- | --- | --- |
-| Segmentation | One-to-one polygon IoU ≥ 0.50 against 290 TEI reference regions | Contour crops matched 251 of 300 outputs (83.67% precision, 86.55% recall, 85.08% F1). The original rectangle and deskewed rectangle methods matched 214 and 219 regions, respectively. |
-| Public TrOCR | Matched lines | 18.94% CER, 35.03% WER |
-| Public TrOCR | Whole pages, charging missing lines as deletions and extra lines as insertions | 36.28% CER, 53.33% WER |
-| GLiNER + historical aliases | Exact place span and LOC category | 70.21% precision, 58.93% recall, 64.08% F1 (33 TP, 14 FP, 23 FN) |
-| mBERT + historical aliases | Exact place span and LOC category | 72.73% precision, 85.71% recall, 78.69% F1 (48 TP, 18 FP, 8 FN) |
-
-On a fixed subset of 18 byte-identical contour crops with usable references, seed44 DE20 scored 19.19% CER and 45.95% WER. Public TrOCR scored 14.34% CER and 36.49% WER. The seed44 comparison is limited to that subset.
-
-The references come from the official edited TEI. Transcription scoring excluded 11 regions without reliable corresponding text. Place scoring also excluded three lines with cross-line locations and used 56 eligible place annotations. Reference spans were automatically projected onto the HTR text, with no manual verification of the projected boundaries. These figures measure annotation agreement for the released mBERT checkpoint with historical aliases on this five-letter sample.
-
-## Reproduce HTR experiments in Colab
-
-Open [Bullinger_Clean_Colab.ipynb](outputs/bullinger_htr_delivery/Bullinger_Clean_Colab.ipynb) and read [TRAINING.md](outputs/bullinger_htr_delivery/TRAINING.md) first. The notebook defaults to `TASK=None`; explicitly select one task. Existing Drive datasets, checkpoints and saved candidates are required. It is not a self-contained from-scratch run.
-
-| Worker under package `training/` | Purpose |
-|---|---|
-| `train_10k_sampling.py` | Historical natural/balanced 10k training and recovery |
-| `train_20k.py` | Historical 20k training and recovery |
-| `adapt_validation.py` | Natural/DE20 matched 500-step adaptation, seeds 43–45 |
-| `rerank_validation.py` | Candidate reranking using train-text-only language statistics |
-| `evaluate_frozen_test.py` | Frozen beam8/8-candidate test, character/word weights 0.03/0.03 |
-| `context_validation.py` | Saved-candidate contextual reranking ablation |
-
-Use validation for choices. Do not tune on the test set or rerun a final test just to find a favorable score. Release only your own completed Colab runtime.
-
-## Repository scope and verification
-
-Current delivery contains English documentation, inference/experiment code, fixed official data, actual results and provenance. Original German/Latin sources are preserved. Personal review tables, raw image archives, caches and virtual environments are excluded. The default TrOCR weights are downloaded from Hugging Face. Obsolete legacy entry points have been removed from the current branch; their earlier versions remain in Git history.
-
-The original packaged official evaluation was fully reproduced offline. Both new team wrappers passed syntax and CLI checks. The text-to-place wrapper completed an offline two-record smoke run including an empty line. The default public checkpoint was verified with an offline CPU inference smoke check. No new independent accuracy result is claimed. Dependency versions are not a full cross-platform lockfile. A fresh computer must install dependencies and obtain the models selected for inference. Raw beam inference is distinct from the historical LM-reranked test.
-
-## Local reranking, example and HTR evaluation
-
-[REPRODUCTION.md](docs/REPRODUCTION.md) provides a runnable public-line example, the optional candidate reranker, corpus-level overall/de/la CER/WER evaluation, frozen split manifests, training-only statistics rebuilding and checks. The original Colab input image bundles are still required for historical training reproduction; they are not embedded in this repository.
+Dataset licenses and model terms apply separately.
