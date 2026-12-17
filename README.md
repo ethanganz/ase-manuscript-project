@@ -1,4 +1,5 @@
 # ase-manuscript-project
+
 A web-based application for recognizing, analysing and understanding historical manuscripts.
 
 ## Overview
@@ -29,7 +30,6 @@ The application is live at:
 **https://manuscript.ethanganz.com**
 
 It is served from the Docker images built by CI on every push to `main`; see [Deploying to the server](#deploying-to-the-server).
-
 
 ## Codebase organization
 
@@ -71,8 +71,11 @@ Handwriting recognition and place-resolution pipeline (Python 3.10).
 
 ### `docs/` and root
 
-Project documentation (`docs/tech_stack.md`, `docs/upload_pipeline.md`, …), `docker-compose.yml`, `deploy.sh`, and the GitHub Actions CI workflow that build and push the backend and frontend images to GHCR.
+Project documentation (`docs/ASE_Manuscript_Project_Documentation.pdf`, `docs/tech_stack.md`, `docs/upload_pipeline.md`, …), `docker-compose.yml`, `deploy.sh`, and the GitHub Actions CI workflow that build and push the backend and frontend images to GHCR.
 
+### `Presentations/`
+
+Slides and demo videos of the presentations shown during the ASE lecture.
 
 ## Deploying to the server
 
