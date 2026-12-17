@@ -1,4 +1,4 @@
--- FEATURE 05: PUBLIC AND PRIVATE COLLECTIONS
+-- FEATURE 06: PUBLIC AND PRIVATE COLLECTIONS
 -- Goal: The owner chooses whether everyone can see a collection (public)
 -- or only they can (private).
 

@@ -19,7 +19,7 @@ prove which image version the server currently runs.
 | Transcription display | `frontend/src/components/CollectionViewer.jsx` calls `getMockTranscription` and `getMockPlaces` | Fetch actual page results and show pending/failed/complete states |
 | Page API | `backend/routes/documents.py` serves metadata and images | Add a permission-checked page-result endpoint |
 | Place lookup | `backend/services/place_lookup.py` and `candidates.py` resolve candidates and countries | Adapt the field names and preserve the original candidate list |
-| Database | `002_place_names.sql` stores places and mentions linked to one non-null place UUID | Store line text, geometry, offsets, unresolved mentions, and full candidate arrays; keep reviewed selections separately |
+| Database | `backend/database/migrations/002_places.sql` stores places and mentions linked to one non-null place UUID | Store line text, geometry, offsets, unresolved mentions, and full candidate arrays; keep reviewed selections separately |
 | Packaging | Compose runs only frontend and backend; backend build context is `./backend` | Add a recognition worker with this repository, its dependencies and installed models |
 | Vendored models/code | `HTR-NLP/` describes the older TrOCR/GLiNER flow | Pin a reviewed version of this repository and use public TrOCR plus mBERT/aliases |
 

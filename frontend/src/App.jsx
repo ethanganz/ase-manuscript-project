@@ -4,7 +4,6 @@ import { CollectionSection } from "./components/CollectionSection.jsx";
 import { CreateCollectionModal } from "./components/CreateCollectionModal.jsx";
 import { Header } from "./components/Header.jsx";
 import { Hero } from "./components/Hero.jsx";
-import { AskSection } from "./components/AskSection.jsx";
 import { BullingerComparison } from "./components/BullingerComparison.jsx";
 // we safely delete these two lines
 // import { ResearchSection } from './components/ResearchSection.jsx'
@@ -256,6 +255,19 @@ function App() {
         setCollectionError(`${report.accepted} uploaded. Skipped:\n${skipped}`);
       } else {
         setIsModalOpen(false);
+        // The home page does not list documents, so without this an upload
+        // looked like nothing had happened. Say so and show the collection.
+        setNotice({
+          type: "success",
+          text:
+            report.accepted === 1
+              ? "1 document uploaded."
+              : `${report.accepted} documents uploaded.`,
+        });
+        // The profile page lists documents itself and refreshes after an upload.
+        if (!isProfileOpen) {
+          window.location.hash = `${COLLECTION_HASH_PREFIX}${collectionId}`;
+        }
       }
     } catch (error) {
       setCollectionError(error.message);
@@ -364,7 +376,6 @@ function App() {
             />
             {/* <ResearchSection places={places} /> */}
             <MapSection collections={remoteCollections} />
-            <AskSection collections={remoteCollections} />
           </>
         )}
       </div>

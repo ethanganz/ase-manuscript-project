@@ -1,4 +1,4 @@
--- FEATURE 06: EMAIL VERIFICATION
+-- FEATURE 07: EMAIL VERIFICATION
 -- Goal: A new account must confirm its email address before it can log in.
 -- The backend emails a link (sent with Resend); opening it verifies the account.
 

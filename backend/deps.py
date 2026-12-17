@@ -5,26 +5,33 @@ import config
 from database.repository import Repository, SupabaseRepository
 from services.auth import decode_token
 from services.email import EmailSender, ResendEmailSender
-from services.llm import LLM, LLMUnavailable, default_llm
+from services.llm import LLM, LLMUnavailable, llm_for
 from services.storage import ObjectStorage, SupabaseStorage
 
 # Reads the login cookie. Also shows the lock icon in the API docs.
 auth_cookie = APIKeyCookie(name=config.AUTH_COOKIE_NAME, auto_error=False)
 
 
+def _demo():
+    """The shared in-memory backends of demo mode (see services/demo.py)."""
+    from services.demo import demo_backends
+
+    return demo_backends()
+
+
 def get_repo() -> Repository:
     """FastAPI dependency. Tests override this with an in-memory repository."""
-    return SupabaseRepository()
+    return _demo()[0] if config.DEMO_MODE else SupabaseRepository()
 
 
 def get_storage() -> ObjectStorage:
     """FastAPI dependency. Tests override this with in-memory storage."""
-    return SupabaseStorage()
+    return _demo()[1] if config.DEMO_MODE else SupabaseStorage()
 
 
 def get_mailer() -> EmailSender:
     """FastAPI dependency. Tests override this with an in-memory outbox."""
-    return ResendEmailSender()
+    return _demo()[2] if config.DEMO_MODE else ResendEmailSender()
 
 
 def get_optional_user(
@@ -61,10 +68,18 @@ def require_visible_collection(repo: Repository, collection_id: str, user: dict 
     return collection
 
 
+def get_llm_chooser():
+    """FastAPI dependency: a function that returns the model for a provider name.
+
+    Tests override this with ``lambda: (lambda provider: fake)``.
+    """
+    return llm_for
+
+
 def get_llm() -> LLM:
     """FastAPI dependency. Tests override this with a fake model."""
     try:
-        return default_llm()
+        return llm_for(None)
     except LLMUnavailable as error:  # not configured
         raise HTTPException(
             status_code=503, detail={"code": "llm_unavailable", "message": str(error)}

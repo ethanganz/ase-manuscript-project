@@ -7,7 +7,7 @@ WORKDIR /build
 
 # Base path the browser uses for API calls. Default is same-origin /api, which
 # Cloudflare tunnels route to the backend (cloudflared keeps the /api prefix, and
-# the FastAPI router is mounted at /api/names). For a separate API hostname,
+# the FastAPI routers are mounted under /api). For a separate API hostname,
 # pass e.g. --build-arg VITE_API_BASE=https://api.example.com/api
 ARG VITE_API_BASE=/api
 ENV VITE_API_BASE=${VITE_API_BASE}

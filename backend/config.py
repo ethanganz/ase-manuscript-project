@@ -14,6 +14,11 @@ load_dotenv(BASE_DIR / ".env")
 SUPABASE_URL = os.getenv("SUPABASE_URL", "")
 SUPABASE_API_KEY = os.getenv("SUPABASE_API_KEY", "")
 
+# --- Demo mode (local development without Supabase) -------------------------
+# true = keep everything in memory and start with sample data (see services/demo.py).
+# Data is lost when the server stops. Never turn this on for the real server.
+DEMO_MODE = os.getenv("DEMO_MODE", "false").lower() == "true"
+
 JWT_SECRET = os.getenv("JWT_SECRET") or secrets.token_urlsafe(48)
 
 JWT_EXPIRE_MINUTES = int(os.getenv("JWT_EXPIRE_MINUTES", str(7 * 24 * 60)))
@@ -85,7 +90,16 @@ HTR_DEVICE = os.getenv("HTR_DEVICE", "auto")
 # One page may take several minutes on a CPU. After this it is marked failed.
 HTR_TIMEOUT_SECONDS = int(os.getenv("HTR_TIMEOUT_SECONDS", "1800"))
 
-# --- LLM (Gemini) ----------------------------------------------------------
+# --- LLM (Gemini, or a local model through Ollama) --------------------------
+
+# Which model answers questions: "gemini" (default) or "ollama" (free, runs in Docker).
+LLM_PROVIDER = os.getenv("LLM_PROVIDER", "gemini").strip().lower()
+
+# Ollama (only used when LLM_PROVIDER=ollama). In Docker Compose the address is
+# http://ollama:11434. A CPU can need minutes for one answer, so the time limit is longer.
+OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434")
+OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "llama3.2:3b")
+OLLAMA_TIMEOUT_SECONDS = int(os.getenv("OLLAMA_TIMEOUT_SECONDS", "300"))
 
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "")

@@ -47,8 +47,12 @@ def list_collections(
     repo: Repository = Depends(get_repo),
     user: dict | None = Depends(get_optional_user),
 ):
-    """Public collections, plus the logged-in user's own private ones."""
-    return [c for c in repo.list_collections() if can_view(c, user)]
+    """Public collections, plus the logged-in user's own private ones.
+
+    The database query already filters; can_view() checks every row a second time.
+    """
+    viewer_id = user["id"] if user else None
+    return [c for c in repo.list_visible_collections(viewer_id) if can_view(c, user)]
 
 
 @router.get("/{collection_id}", response_model=CollectionOut)
